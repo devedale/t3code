@@ -2,6 +2,7 @@ import { ReadAloudPreference } from "./readAloud.ts";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
 import {
   AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
   AuthAccessWriteScope,
   AuthSettingsWriteScope,
   AuthProvidersManageScope,
@@ -1561,6 +1562,8 @@ export const ServerSettings = Schema.Struct({
   fastWorktreeCheckout: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Labs: deletes tool calls and reasoning of idle threads, and tool output from before a compaction. */
   deleteOldToolCalls: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Git remote that finished turns are committed to as Markdown. Empty turns the backup off. */
+  conversationBackupRepository: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** Server-maintained history keeps old worktrees eligible for cleanup and review diffs. */
   previousWorktreesDirectories: Schema.Array(TrimmedString).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
@@ -2392,6 +2395,15 @@ export const ServerSettingsPatch = Schema.Struct({
   worktreesDirectory: Schema.optionalKey(TrimmedString),
   fastWorktreeCheckout: Schema.optionalKey(Schema.Boolean),
   deleteOldToolCalls: Schema.optionalKey(Schema.Boolean),
+  // Settings reach every client, so an address may not carry a password or token.
+  conversationBackupRepository: Schema.optionalKey(
+    TrimmedString.check(
+      Schema.isPattern(
+        // An SSH user is fine. Other schemes and `<helper>::` addresses are never backed up to.
+        /^(?!.*[?#])(?![a-z][\w+.-]*::)(?!(?!https:|ssh:|file:)[a-z][\w+.-]*:\/\/)(?!(?:https|file):\/\/[^/]*@)(?!ssh:\/\/[^/]*:[^/]*@)/i,
+      ),
+    ),
+  ),
   responseStreamingMode: Schema.optionalKey(ResponseStreamingMode),
   agentFeedback: Schema.optionalKey(Schema.Struct({ mode: AgentFeedbackMode })),
   telemetryTier: Schema.optionalKey(TelemetryTier),
@@ -2609,8 +2621,11 @@ export function requiredScopesForServerSettingsPatch(
     patch.removeProjectMcpServer !== undefined || patch.setProjectMcpServer !== undefined;
   let changesSettings = false;
   let changesAccess = false;
+  // Whoever picks the repository receives every conversation, on their own terms.
+  const sharesConversations = patch.conversationBackupRepository !== undefined;
+  if (sharesConversations) changesAccess = true;
   for (const [key, value] of Object.entries(patch)) {
-    if (value === undefined) continue;
+    if (value === undefined || key === "conversationBackupRepository") continue;
     if (key === "requireConnectDeviceApproval" || key === "enablePreviewTunnel") {
       changesAccess = true;
     } else if (
@@ -2646,6 +2661,7 @@ export function requiredScopesForServerSettingsPatch(
     ...(changesSettings || (!changesProviders && !changesAccess) ? [AuthSettingsWriteScope] : []),
     ...(changesProviders ? [AuthProvidersManageScope] : []),
     ...(changesAccess ? [AuthAccessWriteScope] : []),
+    ...(sharesConversations ? [AuthOrchestrationReadScope] : []),
     // Saving a script is choosing a command for the host to run, wherever the patch carries it.
     ...(carriesProjectScripts(patch) ? [AuthOrchestrationOperateScope] : []),
   ];

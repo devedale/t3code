@@ -5,6 +5,8 @@ import {
 import { useAuth } from "@clerk/react";
 import { TriangleAlertIcon, XIcon } from "lucide-react";
 import { hiddenSettingInUse, hiddenSettingsVisible } from "@t3tools/client-runtime/hidden-settings";
+import { AuthAccessWriteScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { withoutRemoteUrlCredentials } from "@t3tools/shared/cloneUrl";
 import { T, useGT, useMessages } from "gt-react";
 
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
@@ -18,12 +20,18 @@ import { isMacPlatform } from "~/lib/utils";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
-import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
+import {
+  useScopedSettings,
+  useScopedSettingsMixed,
+  useUpdateScopedSettings,
+} from "./useScopedSettings";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
+import { useEnvironmentsWithScope } from "~/state/session";
 import { firstManagedDenial, usePrimaryManagedPolicy } from "~/state/managedPolicy";
 import { hasDesktopNotifications, hasNotificationSound } from "~/threadNotifications";
 import { threadPopoutsSupported } from "~/threadPopoutStore";
@@ -43,6 +51,7 @@ export function LabsSettingsPanel() {
         <BackgroundCompactionRow />
         {isElectron && !isMacPlatform(navigator.platform) ? <KeepRunningInTrayRow /> : null}
         <DeleteOldToolCallsRow />
+        <ConversationBackupRow />
       </SettingsSection>
       <HiddenSettingsSection />
     </SettingsPageContainer>
@@ -332,6 +341,60 @@ function BackgroundCompactionRow() {
             updateSettings({ backgroundCompactionEnabled: Boolean(checked) })
           }
           aria-label={gt`Background compaction`}
+        />
+      }
+    />
+  );
+}
+
+function ConversationBackupRow() {
+  const searchableSetting = useSearchableSetting();
+  const { scope, connectedEnvironments, targets } = useSettingsScope();
+  const settings = useScopedSettings();
+  const mixed = useScopedSettingsMixed(["conversationBackupRepository"]);
+  const accessIds = useEnvironmentsWithScope(connectedEnvironments, AuthAccessWriteScope);
+  const readingIds = useEnvironmentsWithScope(connectedEnvironments, AuthOrchestrationReadScope);
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  if (
+    scope.kind === "project" ||
+    scope.kind === "checkout" ||
+    connectedEnvironments.length === 0 ||
+    connectedEnvironments.some(
+      (environment) =>
+        environment.serverConfig?.environment.capabilities.conversationBackup !== true,
+    )
+  )
+    return null;
+  const saved = settings.conversationBackupRepository;
+  const canChange = connectedEnvironments.every(
+    ({ environmentId }) => accessIds.has(environmentId) && readingIds.has(environmentId),
+  );
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("conversation-backup")}
+      settingKeys={["conversationBackupRepository"]}
+      managed={
+        canChange ? undefined : gt`This connection lacks permission to change these settings.`
+      }
+      description={gt`Commits each conversation as Markdown to this Git repository when a turn ends. Use a private repository: messages are saved in full. Leave empty to turn off.`}
+      control={
+        <Input
+          key={`${targets.map((target) => target.environmentId).join(",")}:${mixed}:${saved}`}
+          aria-label={gt`Conversation backup repository`}
+          autoCapitalize="none"
+          spellCheck={false}
+          dir="ltr"
+          placeholder={mixed ? gt`Mixed` : "https://github.com/you/conversations.git"}
+          defaultValue={mixed ? "" : saved}
+          onBlur={(event) => {
+            // The address is shown to every client, so a token pasted inside it is dropped.
+            const value = withoutRemoteUrlCredentials(event.target.value.trim());
+            event.target.value = value;
+            if (value !== (mixed ? "" : saved))
+              updateSettings({ conversationBackupRepository: value });
+          }}
         />
       }
     />

@@ -80,6 +80,7 @@ export interface SettingsSearchItem {
   readonly peerLinksOnly?: boolean;
   readonly fastWorktreeCheckoutOnly?: boolean;
   readonly deleteOldToolCallsOnly?: boolean;
+  readonly conversationBackupOnly?: boolean;
   /** Listed only while the hidden Labs section shows. */
   readonly hiddenOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
@@ -100,6 +101,7 @@ export interface SettingsSearchAvailability {
   readonly hasPeerLinkHost?: boolean;
   readonly hasFastWorktreeCheckoutEnvironment?: boolean;
   readonly hasDeleteOldToolCallsEnvironment?: boolean;
+  readonly hasConversationBackupEnvironment?: boolean;
   readonly hiddenSettingsVisible?: boolean;
   readonly hasAgentFeedbackEnvironment?: boolean;
   /** An environment without a provider allow-list, which hides text generators. */
@@ -699,6 +701,14 @@ const SETTINGS_ROWS = [
     scope: "environment-defaults",
     deleteOldToolCallsOnly: true,
     searchTerms: [msg("beta database size disk storage cleanup retention tool output reasoning")],
+  },
+  {
+    id: "conversation-backup",
+    title: msg("Conversation backup"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    conversationBackupOnly: true,
+    searchTerms: [msg("beta git repository github sync export markdown history memory threads")],
   },
   {
     id: "voice-transcription-destination",
@@ -2039,6 +2049,7 @@ const SETTINGS_SUBSECTIONS = {
       "background-compaction-beta",
       "keep-running-in-tray",
       "delete-old-tool-calls",
+      "conversation-backup",
     ],
   },
   "hidden-settings": { title: hiddenSettingsTitle, rows: ["fold-background-updates"] },
@@ -2232,6 +2243,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.fastWorktreeCheckoutOnly ||
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
       (!item.deleteOldToolCallsOnly || availability.hasDeleteOldToolCallsEnvironment === true) &&
+      (!item.conversationBackupOnly || availability.hasConversationBackupEnvironment === true) &&
       (!item.hiddenOnly || availability.hiddenSettingsVisible === true) &&
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&

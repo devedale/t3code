@@ -18,6 +18,7 @@ import {
   resolveProviderInstanceEnabled,
   resolveReportedProviderEnabled,
   ServerSettings,
+  requiredScopesForServerSettingsPatch,
   ServerSettingsPatch,
   withIdleCompaction,
 } from "./settings.ts";
@@ -367,6 +368,34 @@ describe("requiredScopesForProjectMutation", () => {
         scripts: [],
       }),
     ).toEqual(["orchestration:operate", "settings:write"]);
+  });
+});
+
+describe("conversation backup repository", () => {
+  it("takes access and reading authority, because its owner receives every conversation", () => {
+    expect(
+      requiredScopesForServerSettingsPatch({
+        conversationBackupRepository: "git@host:me/chats.git",
+      }),
+    ).toEqual(["access:write", "orchestration:read"]);
+  });
+
+  it.each([
+    ["https://github.com/me/chats.git", true],
+    ["git@github.com:me/chats.git", true],
+    ["ssh://git@host:2222/me/chats.git", true],
+    ["", true],
+    ["https://token@github.com/me/chats.git", false],
+    ["HTTPS://me:token@github.com/me/chats.git", false],
+    ["ssh://me:password@host/chats.git", false],
+    ["C:\\backups\\chats.git", true],
+    ["https://host/me/chats.git?token=x", false],
+    ["git+ssh://me:password@host/chats.git", false],
+    ["ext::sh -c id", false],
+  ])("never stores a password or token: %s", (conversationBackupRepository, accepted) => {
+    const decode = () => decodeServerSettingsPatch({ conversationBackupRepository });
+    if (accepted) expect(decode()).toEqual({ conversationBackupRepository });
+    else expect(decode).toThrow();
   });
 });
 
